@@ -1,24 +1,78 @@
 name: Blomkampens publika webbtest
+run-name: Webbtest · ${{ inputs.expected_commit || 'aktiv produktion' }}
 
 on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Hela SHA:n för versionen som ska provspelas. Tomt fält testar aktiv version.
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
       - 'tests/**'
+      - 'scripts/production-version.mjs'
       - '.github/workflows/webbtest.yml'
 
 permissions:
   contents: read
 
+concurrency:
+  group: blomkampens-produktionsprov
+  cancel-in-progress: false
+
 jobs:
   webbtest:
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    container: mcr.microsoft.com/playwright:v1.64.1-noble
     steps:
       - uses: actions/checkout@v4
-      - name: Installera Playwright
-        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund @playwright/test@1.64.1
-      - name: Testa den publicerade spelsidan
-        run: npx --no-install playwright test tests/production.spec.js --workers=1 --timeout=45000
+        with:
+          persist-credentials: false
+
+      - name: Hitta aktiv spelversion
+        id: version
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          commit="$(node scripts/production-version.mjs)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Cloudflare visar $commit."
+          echo "Cloudflare-version: \`$commit\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Kontrollera om versionen redan provspelats
+        id: verified
+        uses: actions/cache/restore@v4
+        with:
+          path: .production-webbtest
+          key: webbtest-${{ github.sha }}-${{ steps.version.outputs.commit }}
+          lookup-only: true
+
+      - name: Redovisa tidigare godkänt webbtest
+        if: github.event_name == 'schedule' && steps.verified.outputs.cache-hit == 'true'
+        run: echo 'Den aktiva versionen har redan klarat webbtestet.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Provspela den publicerade versionen
+        if: github.event_name != 'schedule' || steps.verified.outputs.cache-hit != 'true'
+        env:
+          EXPECTED_COMMIT: ${{ steps.version.outputs.commit }}
+        run: |
+          node scripts/production-version.mjs
+          docker run --rm --init --shm-size=1g \
+            -v "$GITHUB_WORKSPACE:/work" -w /work \
+            mcr.microsoft.com/playwright:v1.64.1-noble \
+            bash -ec 'npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund @playwright/test@1.64.1
+              npx --no-install playwright test tests/production.spec.js --workers=1 --timeout=45000'
+          node scripts/production-version.mjs
+          printf '%s\n' "$EXPECTED_COMMIT" > .production-webbtest
+          echo 'Startmeny och mobilvy godkända på samma Cloudflare-version.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Spara godkänd version
+        if: steps.verified.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .production-webbtest
+          key: webbtest-${{ github.sha }}-${{ steps.version.outputs.commit }}
