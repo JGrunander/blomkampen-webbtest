@@ -1,0 +1,24 @@
+name: Blomkampens publika webbtest
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tests/**'
+      - '.github/workflows/webbtest.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  webbtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    container: mcr.microsoft.com/playwright:v1.64.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installera Playwright
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund @playwright/test@1.64.1
+      - name: Testa den publicerade spelsidan
+        run: npx --no-install playwright test tests/production.spec.js --workers=1 --timeout=45000
