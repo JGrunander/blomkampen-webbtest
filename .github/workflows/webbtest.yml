@@ -10,6 +10,12 @@ on:
         description: Hela SHA:n för versionen som ska provspelas. Tomt fält testar aktiv version.
         required: false
         type: string
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/**'
+      - 'scripts/production-version.mjs'
+      - '.github/workflows/webbtest.yml'
   push:
     branches: [main]
     paths:
@@ -26,6 +32,7 @@ concurrency:
 
 jobs:
   webbtest:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -44,6 +51,7 @@ jobs:
           echo "Cloudflare-version: \`$commit\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Kontrollera om versionen redan provspelats
+        if: github.event_name != 'pull_request'
         id: verified
         uses: actions/cache/restore@v4
         with:
@@ -71,7 +79,7 @@ jobs:
           echo 'Startmeny och mobilvy godkända på samma Cloudflare-version.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Spara godkänd version
-        if: steps.verified.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.verified.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: .production-webbtest
