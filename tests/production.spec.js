@@ -2,6 +2,13 @@ const { expect, test } = require('@playwright/test');
 
 test.use({ baseURL: 'https://blomkampen.joakimgrunander.workers.dev' });
 
+
+test.beforeEach(async ({ page }) => {
+  for (const endpoint of ['https://ipapi.co/json/', 'https://ipwho.is/**']) {
+    await page.route(endpoint, route => route.fulfill({ json: { country_code: 'SE' } }));
+  }
+});
+
 async function openStartMenu(page) {
   const response = await page.goto('/?lang=sv', { waitUntil: 'domcontentloaded' });
   expect(response?.ok()).toBe(true);
